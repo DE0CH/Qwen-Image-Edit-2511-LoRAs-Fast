@@ -1,0 +1,604 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Qwen Image Edit</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎨</text></svg>">
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
+*{ box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent; }
+
+:root{
+  /* Iris palette - #5D3FD3 theme */
+  --pk:       #5D3FD3;
+  --pk-dim:   #4A2FA8;
+  --pk-bright:#7B5FE0;
+  --pk-glow:  rgba(93,63,211,.28);
+  --pk-soft:  rgba(93,63,211,.12);
+  --pk-xsoft: rgba(93,63,211,.06);
+  --bg:       #0d0d12;
+  --bg1:      #14141a;
+  --bg2:      #1a1a22;
+  --bg3:      #22222c;
+  --border:   #2a2a35;
+  --border2:  #33333f;
+  --text:     #e8e8ec;
+  --text2:    #9898a8;
+  --text3:    #555560;
+  --mono:     'JetBrains Mono', monospace;
+}
+
+html,body{
+  color-scheme:dark;
+  background:var(--bg);
+  font-family:'Inter',system-ui,-apple-system,sans-serif;
+  font-size:14px;
+  color:var(--text);
+  min-height:100vh;
+}
+
+.app-shell{
+  background:var(--bg1);
+  border:1px solid var(--border);
+  border-radius:18px;
+  margin:10px auto;
+  max-width:640px;
+  overflow:hidden;
+  box-shadow:
+    0 32px 64px -16px rgba(0,0,0,.8),
+    0 0 0 1px rgba(255,255,255,.03),
+    0 0 60px -20px var(--pk-glow);
+}
+@media (max-width:660px){
+  .app-shell{ margin:0; border-radius:0; border-left:none; border-right:none; min-height:100vh; }
+}
+
+/* ── Header ── */
+.app-header{
+  background:var(--bg2);
+  border-bottom:1px solid var(--border);
+  padding:12px 14px;
+  display:flex; align-items:center; gap:8px; white-space:nowrap;
+}
+.app-logo{
+  width:34px; height:34px;
+  background:linear-gradient(135deg,var(--pk),var(--pk-bright));
+  border-radius:11px;
+  display:flex; align-items:center; justify-content:center;
+  box-shadow:0 4px 14px rgba(93,63,211,.35);
+  flex-shrink:0;
+}
+.app-logo svg{ width:20px; height:20px; }
+.app-title{
+  font-size:15.5px; font-weight:800; letter-spacing:-.4px;
+  background:linear-gradient(135deg,#fff,#aaa);
+  -webkit-background-clip:text; -webkit-text-fill-color:transparent;
+}
+.app-badge{
+  font-size:10px; font-weight:700; padding:3px 8px;
+  border-radius:20px; letter-spacing:.3px;
+  background:var(--pk-soft); color:var(--pk-bright);
+  border:1px solid rgba(93,63,211,.32);
+}
+.app-badge.fast{
+  background:rgba(34,197,94,.1); color:#4ade80;
+  border:1px solid rgba(34,197,94,.25);
+}
+
+/* ── Body ── */
+.app-body{ padding:14px 14px 6px; display:flex; flex-direction:column; gap:14px; }
+
+/* ── Upload zone ── */
+#drop-zone{
+  position:relative;
+  background:#09090e;
+  border:2px dashed var(--border2);
+  border-radius:14px;
+  min-height:210px;
+  display:flex; align-items:center; justify-content:center;
+  cursor:pointer;
+  transition:border-color .2s ease, background .2s ease;
+  overflow:hidden;
+}
+#drop-zone.dragover{ border-color:var(--pk); background:var(--pk-xsoft); }
+#drop-zone.has-image{ border-style:solid; border-color:var(--border); }
+.upload-prompt{ display:flex; flex-direction:column; align-items:center; gap:8px; padding:24px 12px; text-align:center; }
+.upload-prompt svg{ width:64px; height:64px; }
+.upload-main-text{ font-size:14px; font-weight:600; color:var(--text); }
+.upload-sub-text{ font-size:12px; color:var(--text2); }
+#img-preview{ width:100%; max-height:340px; object-fit:contain; display:none; background:#09090e; }
+.replace-hint{
+  position:absolute; bottom:10px; right:10px; display:none;
+  background:rgba(93,63,211,.85); color:#fff;
+  font-size:11px; font-weight:700; padding:4px 12px; border-radius:6px;
+  pointer-events:none;
+}
+#drop-zone.has-image .replace-hint{ display:block; }
+#drop-zone.has-image .upload-prompt{ display:none; }
+#drop-zone.has-image #img-preview{ display:block; }
+
+/* ── Panels ── */
+.panel-card{
+  background:var(--bg2);
+  border:1px solid var(--border);
+  border-radius:14px;
+  overflow:hidden;
+}
+.panel-card-title{
+  padding:10px 14px 0;
+  font-size:11px; font-weight:700; letter-spacing:.8px;
+  text-transform:uppercase; color:var(--text2);
+}
+.panel-card-body{ padding:10px 14px 14px; display:flex; flex-direction:column; gap:10px; }
+
+textarea{
+  width:100%;
+  background:var(--bg3);
+  border:1px solid var(--border2);
+  border-radius:10px;
+  color:var(--text);
+  font-family:'Inter',sans-serif;
+  font-size:16px; /* prevents iOS zoom on focus */
+  line-height:1.45;
+  padding:10px 12px;
+  resize:vertical;
+  min-height:64px;
+  outline:none;
+  transition:border-color .15s ease;
+}
+textarea:focus{ border-color:var(--pk); box-shadow:0 0 0 3px var(--pk-soft); }
+textarea::placeholder{ color:var(--text3); }
+
+/* ── Quick prompt chips ── */
+.suggestions-wrap{
+  display:flex; gap:8px; overflow-x:auto; padding:2px 0 6px;
+  scrollbar-width:none;
+}
+.suggestions-wrap::-webkit-scrollbar{ display:none; }
+.suggestion-chip{
+  flex-shrink:0;
+  background:var(--bg3);
+  border:1px solid var(--border2);
+  color:var(--text2);
+  font-family:'Inter',sans-serif;
+  font-size:12px; font-weight:600;
+  padding:7px 13px; border-radius:20px;
+  cursor:pointer;
+  transition:all .15s ease;
+}
+.suggestion-chip:active, .suggestion-chip:hover{
+  background:var(--pk-soft); border-color:var(--pk); color:var(--pk-bright);
+}
+
+/* ── LoRA select ── */
+select{
+  width:100%;
+  appearance:none; -webkit-appearance:none;
+  background:var(--bg3) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%239898a8' stroke-width='2.5'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") no-repeat right 12px center;
+  border:1px solid var(--border2);
+  border-radius:10px;
+  color:var(--text);
+  font-family:'Inter',sans-serif;
+  font-size:16px;
+  padding:11px 36px 11px 12px;
+  outline:none;
+}
+select:focus{ border-color:var(--pk); }
+
+/* ── Run button ── */
+.btn-run{
+  width:100%;
+  display:flex; align-items:center; justify-content:center; gap:9px;
+  background:linear-gradient(135deg,var(--pk),var(--pk-bright));
+  border:1px solid rgba(255,255,255,.18);
+  border-radius:12px;
+  color:#fff;
+  font-family:'Inter',sans-serif;
+  font-size:15px; font-weight:800; letter-spacing:.2px;
+  padding:14px;
+  cursor:pointer;
+  box-shadow:0 2px 14px rgba(93,63,211,.4), 0 1px 0 rgba(255,255,255,.1) inset;
+  transition:transform .15s ease, box-shadow .15s ease, opacity .15s ease;
+}
+.btn-run:active{ transform:translateY(1px); }
+.btn-run:disabled{ opacity:.55; cursor:not-allowed; }
+.btn-run svg{ width:17px; height:17px; flex-shrink:0; }
+
+/* ── Output ── */
+.output-frame{ background:var(--bg2); border:1px solid var(--border); border-radius:14px; overflow:hidden; }
+.out-title{
+  display:flex; align-items:center; justify-content:space-between;
+  padding:10px 14px;
+  border-bottom:1px solid var(--border);
+  font-size:11px; font-weight:700; letter-spacing:.8px; text-transform:uppercase; color:var(--text2);
+}
+.out-download-btn{
+  display:none; align-items:center; gap:5px;
+  color:var(--pk-bright); font-size:11px; font-weight:700;
+  cursor:pointer; text-decoration:none; text-transform:none; letter-spacing:.2px;
+}
+.out-download-btn svg{ width:13px; height:13px; }
+.out-body{
+  min-height:200px;
+  display:flex; align-items:center; justify-content:center;
+  background:#09090e;
+  position:relative;
+}
+.out-placeholder{ color:var(--text3); font-size:13px; padding:30px 10px; }
+#result-img{ width:100%; max-height:420px; object-fit:contain; display:none; }
+
+/* loader */
+.modern-loader{ display:none; flex-direction:column; align-items:center; gap:12px; padding:34px 20px; }
+.loader-spinner{
+  width:34px; height:34px;
+  border:3px solid var(--pk-soft);
+  border-top-color:var(--pk-bright);
+  border-radius:50%;
+  animation:spin 1s linear infinite;
+}
+@keyframes spin{ to{ transform:rotate(360deg); } }
+.loader-text{ font-size:13px; font-weight:600; color:var(--text2); text-align:center; }
+.loader-sub{ font-size:11px; color:var(--text3); font-family:var(--mono); }
+.loader-bar-track{
+  width:190px; height:4px; border-radius:4px;
+  background:var(--bg3); overflow:hidden;
+}
+.loader-bar-fill{
+  width:40%; height:100%; border-radius:4px;
+  background:linear-gradient(90deg,var(--pk),var(--pk-bright));
+  animation:slide 1.4s ease-in-out infinite;
+}
+@keyframes slide{
+  0%{ transform:translateX(-100%);}
+  100%{ transform:translateX(350%);}
+}
+
+/* ── Advanced settings ── */
+details.settings-group{ background:var(--bg2); border:1px solid var(--border); border-radius:14px; overflow:hidden; }
+details.settings-group summary{
+  list-style:none; cursor:pointer;
+  padding:12px 14px;
+  font-size:11px; font-weight:700; letter-spacing:.8px; text-transform:uppercase; color:var(--text2);
+  display:flex; align-items:center; justify-content:space-between;
+}
+details.settings-group summary::-webkit-details-marker{ display:none; }
+details.settings-group summary::after{ content:'+'; font-size:15px; color:var(--text3); }
+details[open].settings-group summary::after{ content:'–'; }
+.settings-group-body{ padding:4px 14px 16px; display:flex; flex-direction:column; gap:14px; }
+.slider-row{ display:flex; align-items:center; gap:10px; }
+.slider-row label{ width:70px; flex-shrink:0; font-size:12px; font-weight:600; color:var(--text2); }
+.slider-row input[type=range]{
+  flex:1; appearance:none; -webkit-appearance:none;
+  height:4px; border-radius:4px; background:var(--bg3); outline:none;
+}
+.slider-row input[type=range]::-webkit-slider-thumb{
+  appearance:none; -webkit-appearance:none;
+  width:18px; height:18px; border-radius:50%;
+  background:var(--pk-bright); border:2px solid #fff2;
+  cursor:pointer;
+}
+.slider-val{
+  width:74px; flex-shrink:0; text-align:right;
+  font-family:var(--mono); font-size:12px; color:var(--pk-bright);
+  overflow:hidden; text-overflow:ellipsis;
+}
+.checkbox-row{ display:flex; align-items:center; gap:9px; }
+.checkbox-row label{ font-size:12.5px; font-weight:600; color:var(--text2); cursor:pointer; }
+.checkbox-row input[type=checkbox]{ width:17px; height:17px; accent-color:var(--pk); cursor:pointer; }
+
+/* ── Footer / statusbar ── */
+.exp-note{
+  padding:10px 16px 2px; text-align:center;
+  font-size:11px; color:var(--text3);
+}
+.exp-note a{ color:var(--pk-bright); text-decoration:none; }
+.app-statusbar{
+  margin-top:10px;
+  background:var(--bg2);
+  border-top:1px solid var(--border);
+  padding:8px 16px;
+  display:flex; align-items:center; justify-content:space-between;
+  font-family:var(--mono); font-size:10.5px; color:var(--text3);
+}
+#sb-status.busy{ color:var(--pk-bright); }
+#sb-status.err{ color:#f87171; }
+</style>
+</head>
+<body>
+
+<div class="app-shell">
+
+  <!-- Header -->
+  <div class="app-header">
+    <div class="app-logo">
+      <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M12 2l1.9 5.6L20 9.5l-5.6 1.9L12 17l-1.9-5.6L4.5 9.5l5.6-1.9L12 2z" fill="#fff"/>
+        <path d="M19 14l.9 2.6L22.5 17.5l-2.6.9L19 21l-.9-2.6-2.6-.9 2.6-.9L19 14z" fill="#fff" opacity=".75"/>
+      </svg>
+    </div>
+    <span class="app-title">Qwen-Image-Edit</span>
+    <span class="app-badge">2511</span>
+    <span class="app-badge fast">4-Step Fast</span>
+  </div>
+
+  <div class="app-body">
+
+    <!-- Upload -->
+    <div id="drop-zone">
+      <div class="upload-prompt">
+        <svg viewBox="0 0 80 80" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <rect x="8" y="14" width="64" height="52" rx="6" fill="none"
+                stroke="#5D3FD3" stroke-width="2" stroke-dasharray="4 3"/>
+          <polygon points="12,62 30,40 42,50 54,34 68,62"
+                   fill="rgba(93,63,211,0.12)" stroke="#5D3FD3" stroke-width="1.5"/>
+          <circle cx="28" cy="30" r="6"
+                  fill="rgba(93,63,211,0.18)" stroke="#5D3FD3" stroke-width="1.5"/>
+        </svg>
+        <span class="upload-main-text">Tap to add a photo</span>
+        <span class="upload-sub-text">Camera or gallery &middot; drag &amp; drop on desktop</span>
+      </div>
+      <img id="img-preview" alt="">
+      <div class="replace-hint">Tap to replace</div>
+      <input id="file-input" type="file" accept="image/*" style="display:none;">
+    </div>
+
+    <!-- Prompt -->
+    <div class="panel-card">
+      <div class="panel-card-title">Edit Instruction</div>
+      <div class="panel-card-body">
+        <textarea id="prompt" rows="2" placeholder="e.g., transform into anime, upscale, change lighting…"></textarea>
+        <div class="suggestions-wrap">
+          <button class="suggestion-chip" data-prompt="Transform into anime.">Anime</button>
+          <button class="suggestion-chip" data-prompt="Upscale this picture to 4K resolution.">Upscale 4K</button>
+          <button class="suggestion-chip" data-prompt="Rotate the camera 45 degrees to the right.">Rotate 45&deg;</button>
+          <button class="suggestion-chip" data-prompt="Remove shadows and relight using soft lighting.">Relight</button>
+          <button class="suggestion-chip" data-prompt="Use a subtle golden-hour filter with smooth light diffusion.">Golden Hour</button>
+          <button class="suggestion-chip" data-prompt="Change the picture to realistic photograph.">Make Real</button>
+          <button class="suggestion-chip" data-prompt="Unblur and upscale.">Unblur</button>
+          <button class="suggestion-chip" data-prompt="Transform it into Pixar-inspired 3D.">Pixar 3D</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- LoRA -->
+    <div class="panel-card">
+      <div class="panel-card-title">Editing Style / LoRA</div>
+      <div class="panel-card-body">
+        <select id="lora">__LORA_OPTIONS__</select>
+      </div>
+    </div>
+
+    <!-- Run -->
+    <button id="run-btn" class="btn-run" type="button">
+      <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M12 2l1.9 5.6L20 9.5l-5.6 1.9L12 17l-1.9-5.6L4.5 9.5l5.6-1.9L12 2z" fill="#fff"/>
+      </svg>
+      <span id="run-btn-label">Edit Image</span>
+    </button>
+
+    <!-- Output -->
+    <div class="output-frame">
+      <div class="out-title">
+        <span>Output</span>
+        <a id="dl-btn" class="out-download-btn" download="qwen-edit.png">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" xmlns="http://www.w3.org/2000/svg">
+            <path d="M12 3v12m0 0l-4.5-4.5M12 15l4.5-4.5M4 20h16"/>
+          </svg>
+          Save
+        </a>
+      </div>
+      <div class="out-body">
+        <div class="modern-loader" id="loader">
+          <div class="loader-spinner"></div>
+          <div class="loader-text" id="loader-text">Processing image&hellip;</div>
+          <div class="loader-sub" id="loader-sub">0:00</div>
+          <div class="loader-bar-track"><div class="loader-bar-fill"></div></div>
+        </div>
+        <div class="out-placeholder" id="out-placeholder">Result will appear here</div>
+        <img id="result-img" alt="result">
+      </div>
+    </div>
+
+    <!-- Advanced -->
+    <details class="settings-group">
+      <summary>Advanced Settings</summary>
+      <div class="settings-group-body">
+        <div class="slider-row">
+          <label>Steps</label>
+          <input type="range" id="steps" min="1" max="50" step="1" value="4">
+          <span class="slider-val" id="steps-val">4</span>
+        </div>
+        <div class="slider-row">
+          <label>Guidance</label>
+          <input type="range" id="guidance" min="1" max="10" step="0.1" value="1.0">
+          <span class="slider-val" id="guidance-val">1.0</span>
+        </div>
+        <div class="slider-row">
+          <label>Seed</label>
+          <input type="range" id="seed" min="0" max="2147483647" step="1" value="0">
+          <span class="slider-val" id="seed-val">0</span>
+        </div>
+        <div class="checkbox-row">
+          <input type="checkbox" id="randomize" checked>
+          <label for="randomize">Randomize seed</label>
+        </div>
+      </div>
+    </details>
+
+  </div><!-- /app-body -->
+
+  <div class="exp-note">
+    <a href="https://huggingface.co/Qwen/Qwen-Image-Edit-2511" target="_blank">Qwen-Image-Edit-2511</a>
+    &middot; Rapid-AIO &middot; LoRAs load lazily on first use
+  </div>
+
+  <div class="app-statusbar">
+    <div id="sb-image">No image</div>
+    <div id="sb-status">Ready</div>
+  </div>
+
+</div><!-- /app-shell -->
+
+<script>
+(function(){
+  var dropZone   = document.getElementById('drop-zone');
+  var fileInput  = document.getElementById('file-input');
+  var imgPreview = document.getElementById('img-preview');
+  var promptEl   = document.getElementById('prompt');
+  var loraEl     = document.getElementById('lora');
+  var runBtn     = document.getElementById('run-btn');
+  var runLabel   = document.getElementById('run-btn-label');
+  var loader     = document.getElementById('loader');
+  var loaderText = document.getElementById('loader-text');
+  var loaderSub  = document.getElementById('loader-sub');
+  var placeholder= document.getElementById('out-placeholder');
+  var resultImg  = document.getElementById('result-img');
+  var dlBtn      = document.getElementById('dl-btn');
+  var sbImage    = document.getElementById('sb-image');
+  var sbStatus   = document.getElementById('sb-status');
+
+  var imageDataUrl = null;
+  var busy = false;
+  var timerId = null, t0 = 0;
+
+  // sliders
+  [['steps','steps-val',1],['guidance','guidance-val',1],['seed','seed-val',0]].forEach(function(cfg){
+    var el = document.getElementById(cfg[0]), val = document.getElementById(cfg[1]);
+    el.addEventListener('input', function(){ val.textContent = el.value; });
+  });
+
+  // chips
+  document.querySelectorAll('.suggestion-chip').forEach(function(chip){
+    chip.addEventListener('click', function(){ promptEl.value = chip.dataset.prompt; });
+  });
+
+  // upload
+  dropZone.addEventListener('click', function(){ if(!busy) fileInput.click(); });
+  fileInput.addEventListener('change', function(){ if(fileInput.files[0]) loadFile(fileInput.files[0]); });
+  dropZone.addEventListener('dragover', function(e){ e.preventDefault(); dropZone.classList.add('dragover'); });
+  dropZone.addEventListener('dragleave', function(){ dropZone.classList.remove('dragover'); });
+  dropZone.addEventListener('drop', function(e){
+    e.preventDefault(); dropZone.classList.remove('dragover');
+    if(e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]);
+  });
+
+  function loadFile(file){
+    if(!file.type || file.type.indexOf('image') !== 0){ setStatus('Not an image', true); return; }
+    var reader = new FileReader();
+    reader.onload = function(ev){
+      // Downscale client-side so uploads from phone cameras stay small.
+      var img = new Image();
+      img.onload = function(){
+        var MAX = 2048, w = img.width, h = img.height;
+        if(Math.max(w,h) > MAX){
+          var k = MAX / Math.max(w,h);
+          w = Math.round(w*k); h = Math.round(h*k);
+        }
+        var c = document.createElement('canvas');
+        c.width = w; c.height = h;
+        c.getContext('2d').drawImage(img, 0, 0, w, h);
+        imageDataUrl = c.toDataURL('image/png');
+        imgPreview.src = imageDataUrl;
+        dropZone.classList.add('has-image');
+        sbImage.textContent = w + '×' + h;
+        setStatus('Ready');
+      };
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+    fileInput.value = '';
+  }
+
+  function setStatus(text, isErr){
+    sbStatus.textContent = text;
+    sbStatus.className = isErr ? 'err' : (busy ? 'busy' : '');
+  }
+
+  function setBusy(b){
+    busy = b;
+    runBtn.disabled = b;
+    runLabel.textContent = b ? 'Editing…' : 'Edit Image';
+    loader.style.display = b ? 'flex' : 'none';
+    if(b){
+      placeholder.style.display = 'none';
+      resultImg.style.display = 'none';
+      dlBtn.style.display = 'none';
+      t0 = Date.now();
+      timerId = setInterval(function(){
+        var s = Math.floor((Date.now()-t0)/1000);
+        loaderSub.textContent = Math.floor(s/60) + ':' + ('0'+(s%60)).slice(-2);
+        if(s > 20) loaderText.innerHTML = 'GPU is starting up&hellip;<br>first run can take several minutes';
+      }, 1000);
+    } else if(timerId){
+      clearInterval(timerId); timerId = null;
+    }
+  }
+
+  function sleep(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
+
+  async function poll(callId){
+    while(true){
+      await sleep(2500);
+      var r = await fetch('/api/result/' + encodeURIComponent(callId), {cache:'no-store'});
+      if(r.status === 202) continue;
+      if(!r.ok){
+        var msg = 'Server error';
+        try{ msg = (await r.json()).detail || msg; }catch(e){}
+        throw new Error(msg);
+      }
+      return r.json();
+    }
+  }
+
+  runBtn.addEventListener('click', async function(){
+    if(busy) return;
+    if(!imageDataUrl){ setStatus('Add an image first', true); return; }
+    if(!promptEl.value.trim()){ setStatus('Enter a prompt first', true); promptEl.focus(); return; }
+
+    setBusy(true);
+    loaderText.textContent = 'Submitting job…';
+    setStatus('Working…');
+    try{
+      var body = {
+        image: imageDataUrl,
+        prompt: promptEl.value.trim(),
+        lora: loraEl.value,
+        steps: parseInt(document.getElementById('steps').value, 10),
+        guidance: parseFloat(document.getElementById('guidance').value),
+        seed: document.getElementById('randomize').checked ? -1 : parseInt(document.getElementById('seed').value, 10)
+      };
+      var r = await fetch('/api/edit', {
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body: JSON.stringify(body)
+      });
+      if(!r.ok){
+        var msg = 'Failed to submit job';
+        try{ msg = (await r.json()).detail || msg; }catch(e){}
+        throw new Error(msg);
+      }
+      var job = await r.json();
+      loaderText.textContent = 'Processing image…';
+      var out = await poll(job.call_id);
+
+      resultImg.src = out.image;
+      resultImg.style.display = 'block';
+      dlBtn.href = out.image;
+      dlBtn.style.display = 'inline-flex';
+      document.getElementById('seed').value = out.seed;
+      document.getElementById('seed-val').textContent = out.seed;
+      setBusy(false);
+      setStatus('Done · seed ' + out.seed);
+      resultImg.scrollIntoView({behavior:'smooth', block:'center'});
+    }catch(err){
+      setBusy(false);
+      placeholder.style.display = 'block';
+      setStatus((err && err.message) ? err.message : 'Something went wrong', true);
+    }
+  });
+})();
+</script>
+</body>
+</html>

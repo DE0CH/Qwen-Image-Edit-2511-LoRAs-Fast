@@ -10,7 +10,10 @@ Source imported from the Hugging Face Space
 ## Hosting on Modal
 
 `modal_app.py` hosts the model on [Modal](https://modal.com) with a simple,
-phone-friendly Gradio UI (image + prompt, advanced options tucked away):
+phone-friendly web UI (`web/index.html`, styled after the
+[Qwen-Image-Edit-2509-LoRAs-Fast](https://huggingface.co/spaces/prithivMLmods/Qwen-Image-Edit-2509-LoRAs-Fast)
+Space): image + prompt + quick-prompt chips, with LoRA/steps/seed under
+Advanced Settings.
 
 ```bash
 pip install modal

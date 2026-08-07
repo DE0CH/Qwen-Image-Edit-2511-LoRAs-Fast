@@ -1,9 +1,10 @@
-"""Qwen-Image-Edit-2511 (Rapid-AIO) on Modal, with a phone-friendly Gradio UI.
+"""Qwen-Image-Edit-2511 (Rapid-AIO) on Modal, with a phone-friendly web UI.
 
 Deploy:
     modal deploy modal_app.py
 
-The web UI runs on a cheap CPU container; the model runs in a separate
+The web UI (web/index.html, styled after the Qwen-Image-Edit-2509-LoRAs-Fast
+Space) runs on a cheap CPU container; the model runs in a separate
 H100 container that spins up on demand and scales to zero when idle.
 The first request ever downloads ~60 GB of weights into a Modal Volume,
 so it takes several minutes; afterwards cold starts are much faster and
@@ -94,10 +95,10 @@ gpu_image = (
     .add_local_python_source("qwenimage")
 )
 
-web_image = modal.Image.debian_slim(python_version="3.12").pip_install(
-    "gradio==5.49.1",
-    "fastapi[standard]",
-    "pillow",
+web_image = (
+    modal.Image.debian_slim(python_version="3.12")
+    .pip_install("fastapi[standard]")
+    .add_local_file("web/index.html", "/assets/index.html")
 )
 
 
@@ -221,63 +222,75 @@ class QwenImageEdit:
 @modal.concurrent(max_inputs=100)
 @modal.asgi_app()
 def ui():
-    import gradio as gr
-    from fastapi import FastAPI
-    from PIL import Image
+    """Serve the phone-friendly frontend + a spawn/poll API.
 
+    Inference is submitted with .spawn() and polled by the browser, so a slow
+    GPU cold start never hits Modal's idle-HTTP timeout on a single request.
+    """
+    import base64
+
+    from fastapi import FastAPI, HTTPException
+    from fastapi.responses import HTMLResponse, JSONResponse
+    from pydantic import BaseModel
+
+    web_app = FastAPI(title="Qwen Image Edit")
     model = QwenImageEdit()
 
-    def run_edit(image, prompt, lora, steps, guidance, seed, progress=gr.Progress()):
-        if image is None:
-            raise gr.Error("Please add an image first.")
-        if not prompt or not prompt.strip():
-            raise gr.Error("Please describe the edit.")
-        progress(0.05, desc="Sending to GPU (cold start can take a few minutes)…")
-        buf = io.BytesIO()
-        image.save(buf, format="PNG")
-        out_bytes, used_seed = model.edit.remote(
-            buf.getvalue(),
-            prompt.strip(),
-            None if lora in (None, "None") else lora,
-            int(steps),
-            float(guidance),
-            int(seed),
+    lora_options = '<option value="None">None (base editing)</option>' + "".join(
+        f'<option value="{name}">{name}</option>' for name in ADAPTER_SPECS
+    )
+    with open("/assets/index.html", encoding="utf-8") as f:
+        index_html = f.read().replace("__LORA_OPTIONS__", lora_options)
+
+    class EditRequest(BaseModel):
+        image: str  # data URL or plain base64
+        prompt: str
+        lora: str = "None"
+        steps: int = 4
+        guidance: float = 1.0
+        seed: int = -1  # -1 = random
+
+    @web_app.get("/", response_class=HTMLResponse)
+    async def index():
+        return index_html
+
+    @web_app.post("/api/edit")
+    async def api_edit(req: EditRequest):
+        if not req.prompt.strip():
+            raise HTTPException(422, "Prompt is empty.")
+        data = req.image.split(",", 1)[-1]
+        try:
+            image_bytes = base64.b64decode(data)
+        except Exception:
+            raise HTTPException(422, "Could not decode image.")
+        if not image_bytes:
+            raise HTTPException(422, "Image is empty.")
+        lora = None if req.lora in ("", "None") else req.lora
+        if lora is not None and lora not in ADAPTER_SPECS:
+            raise HTTPException(422, f"Unknown LoRA: {lora}")
+        call = await model.edit.spawn.aio(
+            image_bytes,
+            req.prompt.strip(),
+            lora,
+            max(1, min(50, req.steps)),
+            max(1.0, min(10.0, req.guidance)),
+            req.seed,
         )
-        return Image.open(io.BytesIO(out_bytes)), used_seed
+        return {"call_id": call.object_id}
 
-    css = """
-    .gradio-container {max-width: 540px !important; margin: 0 auto !important; padding: 8px !important;}
-    footer {display: none !important;}
-    #edit-btn {width: 100%;}
-    """
+    @web_app.get("/api/result/{call_id}")
+    async def api_result(call_id: str):
+        try:
+            call = modal.FunctionCall.from_id(call_id)
+        except Exception:
+            raise HTTPException(404, "Unknown job.")
+        try:
+            png_bytes, seed = await call.get.aio(timeout=0)
+        except TimeoutError:
+            return JSONResponse({"status": "pending"}, status_code=202)
+        except Exception as e:
+            raise HTTPException(500, f"Edit failed: {e}")
+        b64 = base64.b64encode(png_bytes).decode()
+        return {"image": f"data:image/png;base64,{b64}", "seed": seed}
 
-    with gr.Blocks(title="Qwen Image Edit", css=css, theme=gr.themes.Soft()) as demo:
-        gr.Markdown("### 🎨 Qwen Image Edit\nUpload a photo, say what to change.")
-        input_image = gr.Image(type="pil", label="Image", height=300)
-        prompt = gr.Textbox(
-            label="Edit prompt",
-            placeholder="e.g. Transform into anime",
-            lines=2,
-        )
-        edit_btn = gr.Button("✨ Edit image", variant="primary", elem_id="edit-btn")
-        output_image = gr.Image(label="Result", height=340, format="png")
-        with gr.Accordion("Advanced", open=False):
-            lora = gr.Dropdown(
-                choices=["None"] + list(ADAPTER_SPECS.keys()),
-                value="None",
-                label="Style LoRA",
-            )
-            steps = gr.Slider(1, 20, value=4, step=1, label="Steps")
-            guidance = gr.Slider(1.0, 10.0, value=1.0, step=0.1, label="Guidance scale")
-            seed = gr.Number(value=-1, precision=0, label="Seed (-1 = random)")
-            used_seed = gr.Number(label="Seed used", interactive=False)
-
-        edit_btn.click(
-            run_edit,
-            inputs=[input_image, prompt, lora, steps, guidance, seed],
-            outputs=[output_image, used_seed],
-            concurrency_limit=4,
-        )
-
-    demo.queue(max_size=16)
-    return gr.mount_gradio_app(app=FastAPI(), blocks=demo, path="/")
+    return web_app
